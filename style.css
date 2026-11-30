@@ -362,6 +362,88 @@ nav.tabs button.active .tab-icon { background: var(--ink); color: var(--ink-cont
 
 .task-row.done h3 { text-decoration: line-through; color: var(--text-faint); }
 
+.task-text { flex: 1; min-width: 0; }
+
+/* 44px hit area around the 20px dot; the negative margin keeps the dot
+   where it sat before, so the row doesn't get taller or shift right. */
+.task-check {
+  width: 44px;
+  height: 44px;
+  margin: -12px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.task-check.static { cursor: default; }
+
+button.task-check .dot { transition: border-color 0.15s ease, background 0.15s ease; }
+button.task-check:hover .dot { border-color: var(--text-dim); background: var(--surface-sunken); }
+button.task-check:disabled { cursor: default; }
+button.task-check:disabled .dot { border-color: var(--text-faint); border-style: dashed; }
+
+.task-check:focus-visible,
+.task-undo:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.task-undo {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.task-undo:hover { background: var(--surface-sunken); }
+.task-undo:disabled { opacity: 0.45; cursor: default; }
+
+.task-error {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--bad);
+}
+
+.task-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 18px 6px 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.task-section-head span:last-child { color: var(--text-faint); }
+
+.task-empty { padding: 32px 20px; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .scores {
   display: flex;
   gap: 24px;

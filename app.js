@@ -154,9 +154,12 @@ async function renderExpenses() {
   if (!data.length) return (panels.expenses.innerHTML = '<div class="empty">Todavía no hay gastos guardados.</div>');
 
   const now = new Date();
+  // Pesos only in the total and the breakdown: KUBI now saves "10 dólares"
+  // as USD 10, and adding that to a peso total is wrong. Those still show
+  // in the day-by-day list below, with their own currency.
   const thisMonth = data.filter((e) => {
     const d = new Date(e.created_at);
-    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+    return (e.currency || "ARS") === "ARS" && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
   });
   const monthTotal = thisMonth.reduce((sum, e) => sum + Number(e.amount), 0);
 
@@ -324,19 +327,145 @@ async function renderTasks() {
   if (error) return (panels.tasks.innerHTML = `<div class="empty">Error: ${esc(error.message)}</div>`);
   if (!data.length) return (panels.tasks.innerHTML = '<div class="empty">No hay tareas guardadas.</div>');
 
-  panels.tasks.innerHTML = data
-    .map(
-      (t) => `
-        <div class="card task-row ${t.done ? "done" : ""}">
-          <div class="dot"></div>
-          <div style="flex:1">
-            <h3>${esc(t.title)}</h3>
-            <span class="date">${esc(t.type || "todo")}${t.due_at ? " · " + fmtDue(t.due_at, t.due_precision) : ""}</span>
-          </div>
-        </div>`
-    )
-    .join("");
+  taskState.items = data;
+  drawTasks();
 }
+
+// ---------- marcar tareas como hechas ----------
+//
+// The web may UPDATE only `tasks.done` (RLS policy + column grant), so this
+// is the one write the dashboard does. State lives here and the list is
+// redrawn from it, no refetch: `busy` = request in flight (control
+// disabled), `recent` = just marked, still shown in place with "Deshacer"
+// until its timer moves it to the Hechas section, `errors` = inline message.
+const UNDO_MS = 5000;
+const taskState = { items: [], busy: new Set(), recent: new Map(), errors: new Map() };
+
+function taskMeta(t) {
+  return `${esc(t.type || "todo")}${t.due_at ? " · " + esc(fmtDue(t.due_at, t.due_precision)) : ""}`;
+}
+
+function taskRow(t) {
+  const id = esc(String(t.id));
+  const key = String(t.id);
+  const busy = taskState.busy.has(key);
+  const recent = taskState.recent.has(key);
+  const err = taskState.errors.get(key);
+  const errHtml = err ? `<p class="task-error" role="alert">${esc(err)}</p>` : "";
+  const text = `
+    <div class="task-text">
+      <h3>${esc(t.title)}</h3>
+      <span class="date">${taskMeta(t)}</span>
+      ${errHtml}
+    </div>`;
+
+  if (!t.done) {
+    return `
+      <div class="card task-row">
+        <button type="button" class="task-check" data-action="done" data-id="${id}"
+          aria-label="Marcar como hecha: ${esc(t.title)}" title="Marcar como hecha"
+          ${busy ? 'disabled aria-busy="true"' : ""}>
+          <span class="dot" aria-hidden="true"></span>
+        </button>
+        ${text}
+      </div>`;
+  }
+  if (recent) {
+    return `
+      <div class="card task-row done">
+        <span class="task-check static"><span class="dot" aria-hidden="true"></span></span>
+        ${text}
+        <button type="button" class="task-undo" data-action="undo" data-id="${id}"
+          aria-label="Deshacer: ${esc(t.title)}" ${busy ? 'disabled aria-busy="true"' : ""}>Deshacer</button>
+      </div>`;
+  }
+  return `
+    <div class="card task-row done">
+      <span class="task-check static"><span class="dot" aria-hidden="true"></span></span>
+      ${text}
+    </div>`;
+}
+
+function drawTasks() {
+  // Keep focus on the same control across redraws (keyboard / screen reader).
+  const active = document.activeElement;
+  const focusKey = active && panels.tasks.contains(active) && active.dataset.id ? active.dataset.id : null;
+
+  const items = taskState.items;
+  const open = items.filter((t) => !t.done || taskState.recent.has(String(t.id)));
+  const done = items.filter((t) => t.done && !taskState.recent.has(String(t.id)));
+
+  const openHtml = open.length
+    ? open.map(taskRow).join("")
+    : '<div class="empty task-empty">No tenés tareas pendientes.</div>';
+  const doneHtml = done.length
+    ? `<div class="task-section-head"><span>Hechas</span><span>${done.length}</span></div>${done.map(taskRow).join("")}`
+    : "";
+  panels.tasks.innerHTML = `<div class="visually-hidden" aria-live="polite" id="task-status"></div>${openHtml}${doneHtml}`;
+
+  if (focusKey) {
+    const sel = `[data-id="${CSS.escape(focusKey)}"]`;
+    const target = panels.tasks.querySelector(`.task-undo${sel}`) || panels.tasks.querySelector(`.task-check${sel}`);
+    if (target) target.focus();
+  }
+}
+
+function announceTask(msg) {
+  const el = document.getElementById("task-status");
+  if (el) el.textContent = msg;
+}
+
+async function setTaskDone(key, done) {
+  const task = taskState.items.find((t) => String(t.id) === key);
+  if (!task || taskState.busy.has(key)) return;
+
+  // Disabling the button drops focus to <body>, so remember it here and
+  // put it back on this task's control once the request settles.
+  const hadFocus = document.activeElement?.dataset?.id === key;
+  clearTimeout(taskState.recent.get(key));
+  taskState.busy.add(key);
+  taskState.errors.delete(key);
+  drawTasks();
+
+  const { data, error } = await supabase.from("tasks").update({ done }).eq("id", task.id).select();
+  taskState.busy.delete(key);
+  // RLS can reject an update silently (0 rows, no error), so an empty
+  // result counts as a failure too.
+  const ok = !error && Array.isArray(data) && data.length > 0;
+
+  if (ok) {
+    task.done = Boolean(data[0].done);
+    if (done) {
+      taskState.recent.set(key, setTimeout(() => expireUndo(key), UNDO_MS));
+    } else {
+      taskState.recent.delete(key);
+    }
+  } else {
+    taskState.errors.set(key, done ? "No se pudo marcar, probá de nuevo" : "No se pudo deshacer, probá de nuevo");
+    // A failed undo keeps the "Deshacer" button around for another try.
+    if (!done) taskState.recent.set(key, setTimeout(() => expireUndo(key), UNDO_MS));
+  }
+  drawTasks();
+  if (hadFocus) {
+    const sel = `[data-id="${CSS.escape(key)}"]`;
+    (panels.tasks.querySelector(`.task-undo${sel}`) || panels.tasks.querySelector(`.task-check${sel}`))?.focus();
+  }
+  if (ok) announceTask(done ? `Hecha: ${task.title}` : `Pendiente de nuevo: ${task.title}`);
+}
+
+function expireUndo(key) {
+  if (!taskState.recent.has(key) || taskState.busy.has(key)) return;
+  taskState.recent.delete(key);
+  taskState.errors.delete(key);
+  drawTasks();
+}
+
+panels.tasks.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-action]");
+  if (!btn || btn.disabled) return;
+  if (btn.dataset.action === "done") setTaskDone(btn.dataset.id, true);
+  else if (btn.dataset.action === "undo") setTaskDone(btn.dataset.id, false);
+});
 
 async function renderCheckins() {
   panels.checkins.innerHTML = '<div class="loading">Cargando check-ins...</div>';

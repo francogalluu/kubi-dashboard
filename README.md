@@ -22,8 +22,10 @@ FastAPI del repo principal para nada de lectura.
   `routines`, `routine_logs` con la
   anon/publishable key, permitido por políticas RLS `for select to
   authenticated using (true)` en cada tabla (sin scoping por usuario).
-  No hay políticas de insert/update/delete: la web es de solo lectura by
-  design, las escrituras las hace el servidor con la service role key.
+  La única escritura desde la web es marcar una tarea como hecha (y
+  deshacerlo): una política RLS de update limitada al usuario de Franco más
+  un grant solo sobre la columna `tasks.done`. Todo lo demás lo escribe el
+  servidor con la service role key.
 - **PWA**: `manifest.json` + `sw.js` para poder "instalarla" en la
   pantalla de inicio del celu.
 
