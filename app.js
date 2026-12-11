@@ -144,14 +144,16 @@ async function loadTab(name) {
 }
 
 async function renderExpenses() {
-  panels.expenses.innerHTML = '<div class="loading">Cargando gastos...</div>';
+  ensureExpenseShell();
+  const list = document.getElementById("expense-list");
+  list.innerHTML = '<div class="loading">Cargando gastos...</div>';
   const { data, error } = await supabase
     .from("expenses")
     .select("*")
     .order("created_at", { ascending: false })
     .limit(400);
-  if (error) return (panels.expenses.innerHTML = `<div class="empty">Error: ${esc(error.message)}</div>`);
-  if (!data.length) return (panels.expenses.innerHTML = '<div class="empty">Todavía no hay gastos guardados.</div>');
+  if (error) return (list.innerHTML = `<div class="empty">Error: ${esc(error.message)}</div>`);
+  if (!data.length) return (list.innerHTML = '<div class="empty">Todavía no hay gastos guardados.</div>');
 
   const now = new Date();
   // Pesos only in the total and the breakdown: KUBI now saves "10 dólares"
@@ -176,7 +178,7 @@ async function renderExpenses() {
 
   // Scoped to this month, same as the total above -- "where did it go"
   // only makes sense against the total it's a slice of.
-  panels.expenses.innerHTML = summary + categoryBreakdown(thisMonth, monthTotal) + dayGroups(data);
+  list.innerHTML = summary + categoryBreakdown(thisMonth, monthTotal) + dayGroups(data);
 }
 
 function categoryBreakdown(expenses, total) {
@@ -256,6 +258,161 @@ function dayGroups(expenses) {
         </div>`
     )
     .join("");
+}
+
+// ---------- cargar un gasto desde el celu ----------
+//
+// The web may INSERT into `expenses` (owner-only RLS policy + column grant,
+// see server/sql/expenses_web_insert.sql in the kubi repo). It's the same
+// table the server reads, so KUBI's totals, Gastos screen and answers pick
+// the new row up with no server change. The form lives in its own node
+// above the list, so reloading the list never wipes what's being typed.
+
+function ensureExpenseShell() {
+  if (document.getElementById("expense-list")) return;
+  panels.expenses.innerHTML = `
+    <div id="expense-add">
+      <button type="button" class="add-expense-open" id="add-expense-open">
+        <span aria-hidden="true">+</span> Cargar gasto
+      </button>
+    </div>
+    <div class="visually-hidden" aria-live="polite" id="expense-status"></div>
+    <div id="expense-list"></div>`;
+  document.getElementById("add-expense-open").addEventListener("click", openExpenseForm);
+}
+
+function localISODate(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// "15.000" and "15000" are fifteen thousand pesos, "15,50" is fifteen and
+// a half, "15k" / "15 lucas" is fifteen thousand -- how amounts get typed
+// in Argentina. Returns NaN when it can't tell.
+function parseAmount(raw) {
+  let s = (raw || "").toLowerCase().replace(/[$\s]/g, "");
+  let mult = 1;
+  const k = s.match(/^(.*?)(k|lucas?|mil)$/);
+  if (k) { s = k[1]; mult = 1000; }
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+  if (!/^\d+(\.\d+)?$/.test(s)) return NaN;
+  return Math.round(Number(s) * mult * 100) / 100;
+}
+
+function openExpenseForm() {
+  const box = document.getElementById("expense-add");
+  const cats = Object.entries(EXPENSE_LABELS)
+    .map(([key, label]) => `<option value="${esc(key)}"${key === "food" ? " selected" : ""}>${esc(label)}</option>`)
+    .join("");
+  box.innerHTML = `
+    <form class="card expense-form" id="expense-form" novalidate>
+      <div class="row">
+        <h3>Nuevo gasto</h3>
+        <button type="button" class="link-button" id="expense-cancel">Cancelar</button>
+      </div>
+      <label class="field">
+        <span>Monto</span>
+        <div class="amount-input">
+          <select id="exp-currency" aria-label="Moneda">
+            <option value="ARS" selected>$</option>
+            <option value="USD">US$</option>
+          </select>
+          <input id="exp-amount" type="text" inputmode="decimal" placeholder="15.000" autocomplete="off" required />
+        </div>
+      </label>
+      <label class="field">
+        <span>Qué fue</span>
+        <input id="exp-desc" type="text" placeholder="Almuerzo, nafta, Uber..." maxlength="80" autocomplete="off" />
+      </label>
+      <div class="field-row">
+        <label class="field">
+          <span>Categoría</span>
+          <select id="exp-category">${cats}</select>
+        </label>
+        <label class="field">
+          <span>Día</span>
+          <input id="exp-date" type="date" value="${localISODate()}" max="${localISODate()}" required />
+        </label>
+      </div>
+      <p class="form-error" id="expense-error" role="alert"></p>
+      <button type="submit" class="primary" id="expense-save">Guardar gasto</button>
+    </form>`;
+  document.getElementById("expense-cancel").addEventListener("click", closeExpenseForm);
+  document.getElementById("expense-form").addEventListener("submit", saveExpense);
+  document.getElementById("exp-amount").focus();
+}
+
+function closeExpenseForm() {
+  document.getElementById("expense-add").innerHTML = `
+    <button type="button" class="add-expense-open" id="add-expense-open">
+      <span aria-hidden="true">+</span> Cargar gasto
+    </button>`;
+  document.getElementById("add-expense-open").addEventListener("click", openExpenseForm);
+}
+
+async function saveExpense(e) {
+  e.preventDefault();
+  const errorEl = document.getElementById("expense-error");
+  const saveBtn = document.getElementById("expense-save");
+  const amount = parseAmount(document.getElementById("exp-amount").value);
+  const day = document.getElementById("exp-date").value;
+  errorEl.textContent = "";
+
+  if (!(amount > 0)) {
+    errorEl.textContent = "Poné un monto, por ejemplo 15.000";
+    document.getElementById("exp-amount").focus();
+    return;
+  }
+  if (!day || day > localISODate()) {
+    errorEl.textContent = "Elegí un día de hoy para atrás";
+    return;
+  }
+
+  const row = {
+    amount,
+    currency: document.getElementById("exp-currency").value,
+    category: document.getElementById("exp-category").value,
+    description: document.getElementById("exp-desc").value.trim() || null,
+  };
+  // Same rule as the server for "el viernes gasté...": a past day is saved
+  // at noon local that day (safe from timezone edges); today is just now.
+  if (day !== localISODate()) {
+    const [y, m, d] = day.split("-").map(Number);
+    row.created_at = new Date(y, m - 1, d, 12).toISOString();
+  }
+
+  saveBtn.disabled = true;
+  saveBtn.textContent = "Guardando...";
+  const { data, error } = await supabase.from("expenses").insert(row).select();
+  if (error || !data?.length) {
+    saveBtn.disabled = false;
+    saveBtn.textContent = "Guardar gasto";
+    errorEl.textContent = "No se pudo guardar, probá de nuevo";
+    return;
+  }
+  closeExpenseForm();
+  const label = row.description || EXPENSE_LABELS[row.category];
+  const status = document.getElementById("expense-status");
+  if (status) status.textContent = `Guardado: ${label} ${fmtMoney(amount, row.currency)}`;
+  showToast(`Guardado: ${label} ${fmtMoney(amount, row.currency)}`);
+  await renderExpenses();
+}
+
+let toastTimer;
+function showToast(msg) {
+  let el = document.getElementById("toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    el.className = "toast";
+    el.setAttribute("aria-hidden", "true");
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
 }
 
 const NOTE_KIND_LABELS = {

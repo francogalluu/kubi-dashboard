@@ -776,3 +776,102 @@ button.task-check:disabled .dot { border-color: var(--text-faint); border-style:
   color: var(--text-dim);
   white-space: nowrap;
 }
+/* ---------- gastos: cargar desde el celu ---------- */
+
+#expense-add { margin-bottom: 16px; }
+
+.add-expense-open {
+  width: 100%;
+  padding: 14px;
+  border-radius: 999px;
+  border: 1.5px dashed var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add-expense-open span { font-size: 18px; margin-right: 4px; }
+.add-expense-open:hover { background: var(--surface-sunken); }
+
+.expense-form .row { margin-bottom: 14px; }
+
+.link-button {
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.field { display: block; margin-bottom: 12px; min-width: 0; }
+
+.field > span {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+
+.field input,
+.field select {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px; /* 16px stops iOS from zooming in on focus */
+  font-family: inherit;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.field input:focus,
+.field select:focus { outline: none; border-color: var(--ink); }
+
+.field select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b6d76' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px;
+  padding-right: 32px;
+}
+
+.amount-input select { padding-right: 26px; background-position: right 6px center; }
+
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.amount-input { display: flex; gap: 8px; }
+.amount-input select { width: 84px; flex-shrink: 0; }
+.amount-input input { font-size: 20px; font-weight: 700; }
+
+.form-error { color: var(--bad); font-size: 13px; margin: 0 0 4px; min-height: 16px; }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(108px + env(safe-area-inset-bottom));
+  transform: translate(-50%, 12px);
+  background: var(--ink);
+  color: var(--ink-contrast);
+  padding: 11px 18px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: var(--shadow-float);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  white-space: nowrap;
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 50;
+}
+
+.toast.show { opacity: 1; transform: translate(-50%, 0); }

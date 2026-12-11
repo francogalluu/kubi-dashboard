@@ -1,6 +1,6 @@
 # KUBI dashboard
 
-La web de solo lectura de [KUBI](https://github.com/francogalluu/kubi), el
+La web de [KUBI](https://github.com/francogalluu/kubi), el
 asistente de voz personal de Franco. KUBI (el dispositivo) solo graba y
 contesta por voz -- a propósito no muestra ni lee las notas en pantalla.
 Todo lo guardado (notas, tareas, gastos, check-ins) se consulta acá, desde
@@ -44,7 +44,7 @@ GitHub Pages, build "legacy" desde `master`, raíz del repo. Sin pipeline:
 cada push a `master` se publica solo en menos de un minuto. Para cambiar
 algo, se edita `index.html`/`app.js`/`style.css` acá y se pushea.
 
-Más contexto (por qué es un repo separado, decisiones de diseño, la
-limitación de ser solo lectura) está documentado en
+Más contexto (por qué es un repo separado, decisiones de diseño, qué
+puede escribir la web: marcar tareas hechas y cargar gastos) está documentado en
 [`WEB_DASHBOARD.md`](https://github.com/francogalluu/kubi/blob/master/WEB_DASHBOARD.md)
 del repo principal de KUBI.
